@@ -21,7 +21,7 @@ export interface CgResult<T> {
   call: CgCall;
 }
 
-const PRO_BASE = 'https://pro-api.coingecko.com';
+const PRO_BASE = 'https://pro-api.coingecko.com/api/v3';
 const PUB_BASE = 'https://api.coingecko.com/api/v3';
 
 export class CoingeckoClient {
@@ -32,22 +32,25 @@ export class CoingeckoClient {
     this.key = key && key.trim() ? key.trim() : undefined;
   }
 
-  get isPro(): boolean {
-    return Boolean(this.key);
-  }
+  /** Any working key (Analyst `CG-…` keys ride the pro-api host with the pro header). */
+  get hasKey(): boolean { return Boolean(this.key); }
+  /** Analyst/Pro keys are served from pro-api.coingecko.com regardless of the CG- prefix. */
+  get isPro(): boolean { return Boolean(this.key); }
 
   private async get<T>(path: string, params: Record<string, string> = {}, preferPro = false): Promise<CgResult<T>> {
-    const usePro = this.isPro && (preferPro || path.startsWith('/onchain'));
+    const usePro = this.hasKey;                 // keyed tier: everything (incl. markets/ohlc) via pro host
     const base = usePro ? PRO_BASE : PUB_BASE;
     const qs = new URLSearchParams(params);
-    if (usePro) qs.set('x_cg_demo_api_key', this.key!); // pro accepts key via header; query param as fallback support
     const url = `${base}${path}${qs.toString() ? `?${qs}` : ''}`;
+    const headers: Record<string, string> = usePro
+      ? { 'x-cg-pro-api-key': this.key! }
+      : { 'x-cg-demo-api-key': process.env.COINGECKO_DEMO_KEY ?? '' };
     const call: CgCall = { endpoint: path, url, fetchedAt: new Date().toISOString(), httpStatus: 0, ok: false };
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
-        await CoingeckoClient.throttle();
+        await CoingeckoClient.throttle(this.hasKey ? 150 : 1500);
         const res = await fetch(url, {
-          headers: usePro ? { 'x-cg-pro-api-key': this.key! } : { 'x-cg-demo-api-key': process.env.COINGECKO_DEMO_KEY ?? '' },
+          headers,
           signal: AbortSignal.timeout(15_000),
         });
         call.httpStatus = res.status;
@@ -78,12 +81,25 @@ export class CoingeckoClient {
     if (wait > 0) await new Promise(r => setTimeout(r, wait));
   }
 
-  /** Resolve a Solana mint to onchain token metadata (Pro: /onchain; fallback: coins/list platform map, disk-cached). */
+  /** Resolve a Solana mint to token metadata (keyed: /onchain, normalized flat; else coins/list platform map, disk-cached). */
   async tokenByMint(network: 'solana', address: string): Promise<CgResult<unknown>> {
-    if (this.isPro) {
+    if (this.hasKey) {
       const r = await this.get(`/onchain/networks/${network}/tokens/${address}`, {
         localization: 'false', tickers: 'false', market_data: 'true', community_data: 'false', developer_data: 'false',
       }, true);
+      if (r.call.ok && (r.data as any)?.data?.attributes) {
+        const a = (r.data as any).data.attributes;
+        return {
+          data: {
+            id: a.coingecko_coin_id ?? null,          // canonical coin id (e.g. "bonk") for markets/ohlc
+            onchain_id: (r.data as any).data.id ?? null,
+            name: a.name ?? null, symbol: a.symbol ?? null, decimals: a.decimals ?? null,
+            total_supply: a.total_supply ?? null, normalized_total_supply: a.normalized_total_supply ?? null,
+            image: a.image_url ?? null,
+          },
+          call: r.call,
+        };
+      }
       if (r.call.ok && r.data) return r;
     }
     return this.resolveViaCoinlist(address);
@@ -128,14 +144,14 @@ export class CoingeckoClient {
     return this.get(`/coins/${coinId}/ohlc`, { vs_currency: vs, days });
   }
 
-  /** Top pools for a token (Pro only). */
+  /** Top pools for a token (keyed tier). */
   async poolsForToken(network: 'solana', address: string): Promise<CgResult<unknown>> {
     return this.get(`/onchain/networks/${network}/tokens/${address}/pools`, { page: '1', per_page: '20' }, true);
   }
 
-  /** Top holders for a token (Pro only; used for concentration signal). */
+  /** Top holders for a token (keyed tier; used for concentration signal). */
   async topHolders(network: 'solana', address: string): Promise<CgResult<unknown>> {
-    return this.get(`/onchain/networks/${network}/tokens/${address}/holders`, { page: '1', per_page: '20' }, true);
+    return this.get(`/onchain/networks/${network}/tokens/${address}/top_holders`, { page: '1', per_page: '20' }, true);
   }
 
   /** AI coin insights / trending for narrative context (public trending works). */

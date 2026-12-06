@@ -85,7 +85,10 @@ export async function auditToken(mint: string, opts: { watch?: boolean } = {}): 
       cgCoinId = td.id ?? null;
       name = td.name ?? null;
       cgDecimals = td.decimals ?? null;
-      cgSupply = td.total_supply ?? td.circulating_supply ?? null;
+      // /onchain supply is RAW (incl. decimals) — normalized_total_supply is the human-units twin we can compare to RPC.
+      cgSupply = td.normalized_total_supply != null ? Number(td.normalized_total_supply)
+        : td.total_supply != null && td.decimals != null ? Number(td.total_supply) / Math.pow(10, Number(td.decimals))
+        : td.circulating_supply ?? null;
     } else if (Array.isArray(td.tokens) && td.tokens.length) {
       const hit = td.tokens.find((t: any) => (t.platform?.valid_address === true && String(t.platform?.value).toLowerCase() === mint.toLowerCase())) ?? td.tokens[0];
       if (hit) { cgListed = true; cgCoinId = hit.id; name = hit.name ?? null; }
@@ -131,7 +134,7 @@ export async function auditToken(mint: string, opts: { watch?: boolean } = {}): 
   // ── 3. Pools (Pro tier; graceful degradation, recorded honestly) ─────────
   let poolsCall: CgCall;
   let poolsData: unknown = null;
-  if (cg.isPro) {
+  if (cg.hasKey) {
     const pr = await cg.poolsForToken('solana', mint);
     poolsCall = pr.call; poolsData = pr.data;
   } else {
@@ -142,16 +145,39 @@ export async function auditToken(mint: string, opts: { watch?: boolean } = {}): 
     claims.push({ key: 'cg.pools', label: 'DEX pool data', value: null, risk: 10, weight: 3,
       source: srcCoingecko(poolsCall, poolsCall.httpStatus === 401 || poolsCall.httpStatus === 403 ? 'requires Pro/Analyst key — public tier cannot fetch this; NOT counted as a risk signal' : poolsCall.error) });
   } else {
-    const pools: any[] = (poolsData as any)?.pools ?? [];
-    const best = pools[0];
-    liq = best?.reserve_in_usd ?? best?.liquidity ?? null;
-    claims.push({ key: 'cg.liquidity', label: 'Top DEX pool liquidity (USD)', value: liq, risk: liq === null ? 20 : liq < 10_000 ? 50 : liq < 100_000 ? 15 : 0, weight: 8,
-      source: srcCoingecko(poolsCall, `pool: ${best?.name ?? '?'} · DEX: ${best?.dex?.name ?? '?'}`) });
+    const pools: any[] = Array.isArray((poolsData as any)?.data) ? (poolsData as any).data : [];
+    const attrs = pools.map(p => p?.attributes ?? p);
+    const liqVals = attrs.map(a => Number(a?.reserve_in_usd ?? 0)).filter(v => Number.isFinite(v));
+    const topLiq = liqVals.length ? Math.max(...liqVals) : null;
+    const totalLiq = liqVals.reduce((s: number, v: number) => s + v, 0);
+    liq = topLiq;
+    // Liquidity depth of the deepest pool — the real exit-size signal.
+    claims.push({ key: 'cg.liquidity', label: 'Deepest DEX pool liquidity (USD)', value: topLiq,
+      risk: topLiq === null ? 20 : topLiq < 10_000 ? 50 : topLiq < 50_000 ? 25 : topLiq < 100_000 ? 12 : 0, weight: 8,
+      source: srcCoingecko(poolsCall, `${pools.length} pool(s) · deepest: ${attrs[liqVals.indexOf(topLiq ?? 0)]?.name ?? '?'}`),
+      detail: 'Shallow liquidity means a modest sell moves price hard. <$10k is exit-hostile.' });
+    // Oldest pool age → LP has survived a real time window (rug-lock proxy).
+    const ages = attrs.map(a => (a?.pool_created_at ? (Date.now() - Date.parse(a.pool_created_at)) / 86_400_000 : NaN)).filter((v: number) => Number.isFinite(v));
+    const oldestDays = ages.length ? Math.round(Math.max(...ages)) : null;
+    if (oldestDays !== null) {
+      claims.push({ key: 'cg.pool_age', label: 'Oldest pool age (days)', value: oldestDays,
+        risk: oldestDays < 7 ? 40 : oldestDays < 30 ? 22 : oldestDays < 90 ? 10 : 0, weight: 5,
+        source: srcCoingecko(poolsCall, 'pool_created_at field'),
+        detail: 'Fresh pools (<1 wk) are the classic rug surface; older pools have survived the exit window.' });
+    }
+    // Concentration of trading depth in one venue.
+    if (totalLiq > 0 && topLiq !== null) {
+      const share = (topLiq / totalLiq) * 100;
+      claims.push({ key: 'cg.liq_concentration', label: 'Deepest pool share of total top-20 liquidity (%)', value: Number(share.toFixed(1)),
+        risk: share > 85 ? 20 : share > 65 ? 10 : 0, weight: 3,
+        source: srcCoingecko(poolsCall, `top ${topLiq?.toLocaleString('en-US')} of ${Math.round(totalLiq).toLocaleString('en-US')} across ${pools.length} pools`),
+        detail: 'All liquidity in one pool is a single point of failure.' });
+    }
   }
   // ── 4. Holders (Pro tier; same honest degradation) ───────────────────────
   let holdersCall: CgCall;
   let holdersData: unknown = null;
-  if (cg.isPro) {
+  if (cg.hasKey) {
     const hr = await cg.topHolders('solana', mint);
     holdersCall = hr.call; holdersData = hr.data;
   } else {
@@ -160,12 +186,24 @@ export async function auditToken(mint: string, opts: { watch?: boolean } = {}): 
   if (!holdersCall.ok || !holdersData) {
     proOnlyMissing.push('top holders (concentration)');
     claims.push({ key: 'cg.holders', label: 'Holder concentration', value: null, risk: 8, weight: 3,
-      source: srcCoingecko(holdersCall, 'requires Pro/Analyst key — public tier cannot fetch this') });
+      source: srcCoingecko(holdersCall, holdersCall.httpStatus === 401 || holdersCall.httpStatus === 403 ? 'requires Pro/Analyst key — public tier cannot fetch this' : holdersCall.error ?? `HTTP ${holdersCall.httpStatus}`) });
   } else {
-    const holders: any[] = (holdersData as any)?.holders ?? [];
-    const total = holders.reduce((s: number, h: any) => s + Number(h.total_percent ?? 0), 0);
-    claims.push({ key: 'cg.holder_top10', label: 'Top-10 holders share (%)', value: Number(total.toFixed(2)), risk: total > 60 ? 45 : total > 40 ? 20 : 0, weight: 7,
-      source: srcCoingecko(holdersCall) });
+    const holdersWrap: any = (holdersData as any)?.data?.attributes ?? (holdersData as any)?.data ?? holdersData;
+    const holders: any[] = Array.isArray(holdersWrap?.holders) ? holdersWrap.holders : [];
+    const pct = (h: any) => Number(h?.percentage ?? 0);
+    const top1 = holders.length ? pct(holders[0]) : null;
+    const top10 = holders.slice(0, 10).reduce((s: number, h: any) => s + pct(h), 0);
+    // Top-10 concentration — whale/cliff-dump risk.
+    claims.push({ key: 'cg.holder_top10', label: 'Top-10 holders share (%)', value: holders.length ? Number(top10.toFixed(2)) : null,
+      risk: !holders.length ? 15 : top10 > 70 ? 45 : top10 > 50 ? 28 : top10 > 35 ? 12 : 0, weight: 7,
+      source: srcCoingecko(holdersCall, holders[0]?.address ? `rank1 ${holders[0].label || holders[0].address.slice(0, 6)}… at ${pct(holders[0]).toFixed(1)}%` : `${holders.length} holders`),
+      detail: 'Heavily concentrated holder bases can nuke the price in one cliff. Exchanges & the mint itself often sit at rank 1.' });
+    // Largest single non-exchange holder as the sharpest cliff.
+    if (top1 !== null) {
+      claims.push({ key: 'cg.holder_top1', label: 'Largest single holder share (%)', value: Number(top1.toFixed(2)),
+        risk: top1 > 40 ? 40 : top1 > 25 ? 20 : top1 > 15 ? 8 : 0, weight: 5,
+        source: srcCoingecko(holdersCall, `rank 1 = ${holders[0].label || holders[0].address.slice(0, 8) + '…'}`) });
+    }
   }
 
   // ── 5. Cross-check: chain vs Coingecko ───────────────────────────────────
@@ -200,7 +238,7 @@ function finalize(mint: string, claims: Claim[], cg: CoingeckoClient, t0: string
     generatedAt: new Date().toISOString(), engine: ENGINE_VERSION,
     claims, score, verdict,
     coverage: {
-      cgTier: cg.isPro ? 'analyst' : 'public',
+      cgTier: cg.hasKey ? (cg.isPro ? 'pro' : 'analyst') : 'public',
       endpointsCalled: cg.calls.length,
       endpointsFailed: cg.calls.filter(c => !c.ok).length,
       proOnlyMissing: missing,

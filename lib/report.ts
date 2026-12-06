@@ -37,7 +37,7 @@ export interface AuditReport {
   score: number;          // 0..100 risk score (higher = riskier)
   verdict: 'verified-clean' | 'caution' | 'high-risk' | 'unverifiable';
   coverage: {
-    cgTier: 'analyst' | 'public';
+    cgTier: 'analyst' | 'pro' | 'public';
     endpointsCalled: number;
     endpointsFailed: number;
     proOnlyMissing: string[];
