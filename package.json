@@ -6,7 +6,9 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "audit:demo": "node --env-file-if-exists=.env --import tsx agent/demo.ts"
+    "audit:demo": "node --env-file-if-exists=.env --import tsx agent/demo.ts",
+    "watch:once": "node --env-file-if-exists=.env --import tsx agent/watch.ts once",
+    "watch:loop": "node --env-file-if-exists=.env --import tsx agent/watch.ts loop"
   },
   "dependencies": {
     "@solana/web3.js": "^1.98.0",
