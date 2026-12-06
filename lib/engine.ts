@@ -14,13 +14,20 @@ import { CoingeckoClient, type CgCall } from './cg';
 import { fetchMintFacts, isKnownTokenProgram } from './chain';
 import type { AuditReport, Claim, Source } from './report';
 
-const ENGINE_VERSION = '0.1.0';
+const ENGINE_VERSION = '0.2.0';
+
+/** Regulated / canonical issuers whose active mint-freeze authorities are by-design, not a rug vector. */
+const KNOWN_ISSUERS: Record<string, string> = {
+  'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v': 'USDC — Circle (regulated issuer)',
+  'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB': 'USDT — Tether',
+  'So11111111111111111111111111111111111111112': 'Wrapped SOL — native system wrapper',
+};
 
 function srcCoingecko(call: CgCall, note?: string): Source {
   return { provider: 'coingecko', endpoint: call.endpoint, url: call.url, fetchedAt: call.fetchedAt, note };
 }
-function srcChain(fetchedAt: string, note: string): Source {
-  return { provider: 'solana-rpc', endpoint: 'getParsedAccountInfo', url: 'https://explorer.solana.com/address/', fetchedAt, note };
+function srcChain(fetchedAt: string, note: string, mint?: string): Source {
+  return { provider: 'solana-rpc', endpoint: 'getParsedAccountInfo', url: mint ? `https://explorer.solana.com/address/${mint}` : 'https://explorer.solana.com', fetchedAt, note };
 }
 function derived(fetchedAt: string, note: string): Source {
   return { provider: 'derived', endpoint: 'engine', url: null, fetchedAt, note };
@@ -37,20 +44,22 @@ export async function auditToken(mint: string, opts: { watch?: boolean } = {}): 
   const t0 = now();
   if (!chain.ok) {
     claims.push({ key: 'chain.mint_exists', label: 'Mint account exists on Solana mainnet', value: false, risk: 100, weight: 10,
-      source: srcChain(t0, `RPC error: ${chain.error}`), detail: 'The address is not a mint account — nothing can be verified about it.' });
+      source: srcChain(t0, `RPC error: ${chain.error}`, mint), detail: 'The address is not a mint account — nothing can be verified about it.' });
     return finalize(mint, claims, cg, t0, proOnlyMissing);
   }
   claims.push({ key: 'chain.mint_exists', label: 'Mint account exists on Solana mainnet', value: true, risk: 0, weight: 10,
-    source: srcChain(t0, 'getParsedAccountInfo returned parsed mint') });
+    source: srcChain(t0, 'getParsedAccountInfo returned parsed mint', mint) });
 
-  claims.push({ key: 'chain.token_program', label: 'Token program is standard SPL/Token-2022', value: chain.tokenProgram, risk: isKnownTokenProgram(chain.tokenProgram) ? 0 : 40, weight: 4,
-    source: srcChain(t0, `owner=${chain.tokenProgram}`) });
+  claims.push({ key: 'chain.token_program', label: 'Token program (mint account owner)', value: chain.tokenProgram, risk: isKnownTokenProgram(chain.tokenProgram) ? 0 : 40, weight: 4,
+    source: srcChain(t0, isKnownTokenProgram(chain.tokenProgram) ? 'standard SPL Token / Token-2022 program' : '⚠ non-standard owner — not a recognized token program', mint) });
 
-  claims.push({ key: 'chain.mint_authority', label: 'Mint authority renounced (no inflation rug)', value: chain.mintAuthority === null, risk: chain.mintAuthority === null ? 0 : 55, weight: 8,
-    source: srcChain(t0, chain.mintAuthority ? `mint authority active: ${chain.mintAuthority}` : 'mint authority is null') });
+  const knownIssuer = KNOWN_ISSUERS[mint] ?? null;
 
-  claims.push({ key: 'chain.freeze_authority', label: 'Freeze authority renounced (can’t freeze your tokens)', value: chain.freezeAuthority === null, risk: chain.freezeAuthority === null ? 0 : 45, weight: 6,
-    source: srcChain(t0, chain.freezeAuthority ? `freeze authority active: ${chain.freezeAuthority}` : 'freeze authority is null') });
+  claims.push({ key: 'chain.mint_authority', label: 'Mint authority renounced (no inflation rug)', value: chain.mintAuthority === null, risk: chain.mintAuthority === null ? 0 : knownIssuer ? 12 : 55, weight: 8,
+    source: srcChain(t0, chain.mintAuthority === null ? 'mint authority is null' : knownIssuer ? `authority active — ${knownIssuer}: centralized supply by design, not rug-flagged` : `mint authority active: ${chain.mintAuthority}`, mint) });
+
+  claims.push({ key: 'chain.freeze_authority', label: 'Freeze authority renounced (can’t freeze your tokens)', value: chain.freezeAuthority === null, risk: chain.freezeAuthority === null ? 0 : knownIssuer ? 10 : 45, weight: 6,
+    source: srcChain(t0, chain.freezeAuthority === null ? 'freeze authority is null' : knownIssuer ? `authority active — ${knownIssuer}: compliance freeze by design, not rug-flagged` : `freeze authority active: ${chain.freezeAuthority}`, mint) });
 
   // ── 2. Coingecko: resolve + market data ──────────────────────────────────
   const tokenRes = await cg.tokenByMint('solana', mint);
@@ -91,6 +100,27 @@ export async function auditToken(mint: string, opts: { watch?: boolean } = {}): 
       claims.push({ key: 'cg.mcap', label: 'Market cap (USD)', value: mcap, risk: 0, weight: 1, source: srcCoingecko(mk.call) });
       claims.push({ key: 'cg.vol24', label: '24h volume (USD)', value: vol24, risk: vol24 === null ? 15 : (vol24 < 50_000 ? 30 : 0), weight: 5,
         source: srcCoingecko(mk.call, vol24 !== null && vol24 < 50_000 ? '24h volume under $50k: exit liquidity risk' : undefined) });
+    }
+
+    // 30d max drawdown from Coingecko OHLC — classic pump-and-dump footprint on long-tail tokens
+    const oh = await cg.ohlc(cgCoinId, 'usd', '30');
+    if (oh.call.ok && Array.isArray(oh.data)) {
+      const closes = (oh.data as any[]).map((c: any) => Array.isArray(c) ? c[4] : c?.close).filter((x): x is number => typeof x === 'number');
+      if (closes.length >= 6) {
+        let peak = closes[0], dd = 0;
+        for (const c of closes) { if (c > peak) peak = c; const d = (peak - c) / peak; if (d > dd) dd = d; }
+        const ddPct = Math.round(dd * 100);
+        claims.push({ key: 'cg.max_drawdown_30d', label: 'Max drawdown vs peak, last 30d (%)', value: ddPct,
+          risk: ddPct > 80 ? 40 : ddPct > 60 ? 25 : ddPct > 40 ? 10 : 0, weight: 6,
+          source: srcCoingecko(oh.call, `${closes.length} OHLC closes · peak-to-trough ${ddPct}%`) });
+      }
+    }
+
+    // Category context (pure signal enrichment, never scored)
+    const cat = await cg.categoriesForCoin(cgCoinId);
+    const cats: string[] = ((cat.data as any)?.categories ?? []).map((c: any) => (typeof c === 'string' ? c : c?.name)).filter(Boolean).slice(0, 5);
+    if (cat.call.ok && cats.length) {
+      claims.push({ key: 'cg.categories', label: 'Coingecko categories (context)', value: cats.join(' · '), risk: 0, weight: 1, source: srcCoingecko(cat.call) });
     }
   }
 

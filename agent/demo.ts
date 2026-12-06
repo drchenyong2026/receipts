@@ -18,7 +18,9 @@ async function main() {
 
   const icon = (r: number) => (r >= 40 ? '🔴' : r >= 15 ? '🟡' : '🟢');
   for (const c of report.claims) {
-    const v = typeof c.value === 'number' ? c.value.toLocaleString('en-US') : String(c.value);
+    const v = typeof c.value === 'number'
+      ? (c.value !== 0 && Math.abs(c.value) < 1 ? Number(c.value.toPrecision(4)).toString() : c.value.toLocaleString('en-US', { maximumFractionDigits: 2 }))
+      : String(c.value);
     console.log(`${icon(c.risk)} ${c.label}: ${v}`);
     console.log(`   └ ${c.source.provider} ${c.source.endpoint}${c.source.note ? ' · ' + c.source.note : ''}`);
     console.log(`   └ ${c.source.url ?? 'derived'} @ ${c.source.fetchedAt}`);

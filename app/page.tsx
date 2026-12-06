@@ -14,9 +14,14 @@ type Report = {
 
 const dotClass = (r: number) => (r >= 40 ? 'd-red' : r >= 15 ? 'd-amber' : 'd-green');
 const vClass = (v: string) => 'v-' + (v === 'verified-clean' ? 'clean' : v === 'high-risk' ? 'risk' : v);
-const fmt = (v: Claim['value']) =>
-  typeof v === 'number' ? v.toLocaleString('en-US', { maximumFractionDigits: 4 })
-  : typeof v === 'boolean' ? (v ? 'yes' : 'no') : String(v ?? 'n/a');
+const fmt = (v: Claim['value']) => {
+  if (typeof v === 'number') {
+    // sub-1 values (micro-cap prices like $0.0000213): significant digits, never a false "0"
+    if (v !== 0 && Math.abs(v) < 1) return Number(v.toPrecision(4)).toString();
+    return v.toLocaleString('en-US', { maximumFractionDigits: 2 });
+  }
+  return typeof v === 'boolean' ? (v ? 'yes' : 'no') : String(v ?? 'n/a');
+};
 
 export default function Home() {
   const [mint, setMint] = useState('EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v');
