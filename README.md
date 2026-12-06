@@ -26,7 +26,7 @@ Without any API keys, the app runs on Coingecko's public endpoints and **honestl
 | ![](docs/shots/01-landing.png) | ![](docs/shots/02-audit-bonk.png) |
 | Paste a mint — that's the whole UX | Every claim carries provider, endpoint, raw-URL and fetch timestamp |
 
-The BONK audit above reads real mainnet state (mint authority renounced ✓, standard SPL program ✓) *and* Coingecko market data (price $0.00000186, 30-day max drawdown 43%, meme category context), then cross-checks the two witnesses. `n/a` lines are honest gaps, not zeros.
+The BONK audit above runs at Analyst tier: real mainnet state (mint authority renounced ✓, standard SPL program ✓) cross-checked against Coingecko market + onchain data — deepest pool $185k liquidity, 1,432-day pool age, top-10 holder concentration 40.8%, 30-day max drawdown 43%, and a supply cross-check where the chain (8.799e13) and Coingecko (8.799e13) agree to ratio 1.000. Every line is a live API call; gaps would render as honest `n/a`, never a fabricated zero.
 
 ## How Coingecko API is used
 
@@ -35,8 +35,8 @@ Coingecko data is the product's primary witness. The agent calls (per audit, all
 | Endpoint | Feeds |
 |---|---|
 | `/onchain/networks/solana/tokens/{mint}` (Analyst) | token identity, supply, decimals, categories |
-| `/onchain/networks/solana/tokens/{mint}/pools` (Analyst) | liquidity depth, exit-risk scoring |
-| `/onchain/networks/solana/tokens/{mint}/holders` (Analyst) | top-10 concentration → whale/cabal rug risk |
+| `/onchain/networks/solana/tokens/{mint}/pools` (Analyst) | liquidity depth, oldest-pool age, venue concentration |
+| `/onchain/networks/solana/tokens/{mint}/top_holders` (Analyst) | top-1 / top-10 concentration → whale/cabal rug risk |
 | `/search/tokens`, `/coins/list?include_platform=true` (public) | contract → coin resolution (platform map fallback when search misses) |
 | `/coins/markets` (public) | listing status, price, market cap, 24h volume |
 | `/coins/{id}/ohlc?days=30` (public) | 30-day max drawdown — the classic pump-and-dump footprint |

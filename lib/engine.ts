@@ -14,7 +14,7 @@ import { CoingeckoClient, type CgCall } from './cg';
 import { fetchMintFacts, isKnownTokenProgram } from './chain';
 import type { AuditReport, Claim, Source } from './report';
 
-const ENGINE_VERSION = '0.2.0';
+const ENGINE_VERSION = '0.3.0';
 
 /** Regulated / canonical issuers whose active mint-freeze authorities are by-design, not a rug vector. */
 const KNOWN_ISSUERS: Record<string, string> = {

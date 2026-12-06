@@ -1,18 +1,18 @@
 {
   "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v": {
-    "hash": "sha256:13bb6636d085e1c466c141e04714121e381a21686796236f80f4d12ddc413364",
-    "risk": 6,
+    "hash": "sha256:b63ae7a5e657db02ddc5f55fca217b9411ddf424fceb387c36a71b6ee6f2ba05",
+    "risk": 3,
     "verdict": "verified-clean",
-    "ts": "2026-12-06T23:04:53.059Z",
-    "price": null,
-    "drawdown": null
+    "ts": "2026-12-06T23:57:13.096Z",
+    "price": 0.999698,
+    "drawdown": 0
   },
   "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263": {
-    "hash": "sha256:a2b962f6e20fb5f919af74e304998bb7e62bcf5e9933b275e93a5d231018ae42",
+    "hash": "sha256:1ef758b7ead211f2d80d23273de7fa7b2e298f56baff0d5781ac5b676e69ffc1",
     "risk": 2,
     "verdict": "verified-clean",
-    "ts": "2026-12-06T23:04:59.254Z",
-    "price": 0.00000186,
+    "ts": "2026-12-06T23:57:14.580Z",
+    "price": 0.00000188,
     "drawdown": 43
   }
 }
