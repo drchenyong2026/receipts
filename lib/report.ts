@@ -61,3 +61,21 @@ export function reportHash(r: AuditReport): string {
   const { generatedAt: _g, ...stable } = r;
   return 'sha256:' + createHash('sha256').update(canonicalJson(stable)).digest('hex');
 }
+
+/**
+ * Content-only fingerprint: verdict, score, and every claim's value/risk —
+ * all timestamps (fetchedAt included) deliberately excluded. The anchor hash
+ * keeps timestamps (each audit event deserves a unique receipt); a watch diff
+ * must ignore them, or every re-run looks like a change.
+ */
+export function contentHash(r: AuditReport): string {
+  const view = {
+    mint: r.mint,
+    verdict: r.verdict,
+    score: r.score,
+    claims: [...r.claims]
+      .sort((a, b) => a.key.localeCompare(b.key))
+      .map(c => ({ k: c.key, v: c.value, risk: c.risk, w: c.weight })),
+  };
+  return 'sha256:' + createHash('sha256').update(canonicalJson(view)).digest('hex');
+}

@@ -12,10 +12,10 @@
  * Digest:    prints to stdout; optional WATCH_HOOK url receives JSON POST.
  */
 import { auditToken } from '../lib/engine';
-import { reportHash } from '../lib/report';
+import { reportHash, contentHash } from '../lib/report';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 
-interface Snap { hash: string; risk: number; verdict: string; ts: string; price: number | null; drawdown: number | null }
+interface Snap { hash: string; chash: string; risk: number; verdict: string; ts: string; price: number | null; drawdown: number | null; vals?: Record<string, string | number | boolean | null> }
 type State = Record<string, Snap>;
 
 const STATE_DIR = `${process.cwd()}/.state`;
@@ -51,10 +51,11 @@ async function pass(): Promise<number> {
     const price = rep.claims.find(c => c.key === 'cg.price')?.value ?? null;
     const dd = rep.claims.find(c => c.key === 'cg.max_drawdown_30d')?.value ?? null;
     const prev = state[mint];
-    const cur: Snap = { hash, risk: rep.score, verdict: rep.verdict, ts: rep.generatedAt, price: typeof price === 'number' ? price : null, drawdown: typeof dd === 'number' ? dd : null };
+    const cur: Snap = { hash, chash: contentHash(rep), risk: rep.score, verdict: rep.verdict, ts: rep.generatedAt, price: typeof price === 'number' ? price : null, drawdown: typeof dd === 'number' ? dd : null, vals: Object.fromEntries(rep.claims.map(c => [c.key, c.value])) };
 
     const deltaRisk = prev ? cur.risk - prev.risk : null;
-    const hashChanged = prev ? prev.hash !== cur.hash : true;
+    // Compare CONTENT hashes — report hashes embed fetch timestamps and differ on every run.
+    const hashChanged = prev ? prev.chash !== cur.chash : true;
     const changed = !prev || hashChanged;
     const escalated = deltaRisk !== null && deltaRisk >= 10;
     const verdictWorse = prev && prev.verdict !== cur.verdict &&
@@ -68,7 +69,15 @@ async function pass(): Promise<number> {
       flagged++;
       const why: string[] = [];
       if (escalated || verdictWorse) why.push(`risk ${prev.risk}→${cur.risk}${verdictWorse ? ` verdict ${prev.verdict}→${cur.verdict}` : ''}`);
-      else why.push(`inputs changed (risk ${prev.risk}→${cur.risk}, price ${prev.price}→${cur.price})`);
+      else {
+        const diffs: string[] = [];
+        for (const [k, v] of Object.entries(cur.vals ?? {})) {
+          const p = prev.vals?.[k];
+          if (p !== undefined && p !== v) diffs.push(`${k} ${p}→${v}`);
+        }
+        for (const k of Object.keys(prev.vals ?? {})) if (!(k in (cur.vals ?? {}))) diffs.push(`${k} removed`);
+        why.push(diffs.length ? `data moved: ${diffs.slice(0, 4).join(', ')}${diffs.length > 4 ? ` +${diffs.length - 4} more` : ''}` : `structure changed (risk ${prev.risk}→${cur.risk})`);
+      }
       const bad = rep.claims.filter(c => c.risk >= 25).map(c => `${c.key}: ${c.value}`).join(' | ');
       lines.push(`⚠️ ${mint.slice(0, 10)}… ${why.join('; ')}${bad ? `\n     flagged: ${bad}` : ''}\n     re-audit: /api/audit/${mint} · hash ${cur.hash.slice(7, 19)}`);
     }
