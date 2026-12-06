@@ -42,9 +42,13 @@ export async function auditToken(mint: string, opts: { watch?: boolean } = {}): 
   // ── 1. Chain ground truth (always available, no API key needed) ──────────
   const chain = await fetchMintFacts(mint);
   const t0 = now();
-  if (!chain.ok) {
+  const isMint = chain.ok && isKnownTokenProgram(chain.tokenProgram) && chain.decimals !== null;
+  if (!isMint) {
+    const why = !chain.ok ? `RPC error: ${chain.error}`
+      : !isKnownTokenProgram(chain.tokenProgram) ? `account exists but its owner program (${chain.tokenProgram}) is not a token program — not an SPL mint`
+      : 'account is owned by a token program but has no parsed mint data';
     claims.push({ key: 'chain.mint_exists', label: 'Mint account exists on Solana mainnet', value: false, risk: 100, weight: 10,
-      source: srcChain(t0, `RPC error: ${chain.error}`, mint), detail: 'The address is not a mint account — nothing can be verified about it.' });
+      source: srcChain(t0, why, mint), detail: 'The address is not a mint account — nothing can be verified about it.' });
     return finalize(mint, claims, cg, t0, proOnlyMissing);
   }
   claims.push({ key: 'chain.mint_exists', label: 'Mint account exists on Solana mainnet', value: true, risk: 0, weight: 10,

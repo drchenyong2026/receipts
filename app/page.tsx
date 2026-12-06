@@ -30,11 +30,13 @@ export default function Home() {
   const [anchor, setAnchor] = useState<{ hash: string; txId?: string; explorer?: string; blink?: string } | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
-  async function run(e?: React.FormEvent) {
+  async function run(e?: React.FormEvent, forced?: string) {
     e?.preventDefault();
+    const target = (forced ?? mint).trim();
+    if (forced) setMint(forced);
     setBusy(true); setErr(null); setRep(null); setAnchor(null);
     try {
-      const r = await fetch(`/api/audit/${encodeURIComponent(mint.trim())}`);
+      const r = await fetch(`/api/audit/${encodeURIComponent(target)}`);
       if (!r.ok) throw new Error((await r.json()).error ?? 'audit failed');
       setRep(await r.json());
     } catch (e2) { setErr(String((e2 as any)?.message ?? e2)); }
@@ -85,6 +87,26 @@ export default function Home() {
       </form>
 
       {err && <p style={{ color: 'var(--red)' }}>⚠ {err}</p>}
+
+      {!rep && !busy && !err && (
+        <>
+          <div className="samples">
+            <span className="hint">try one:</span>
+            {([
+              ['USDC', 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'],
+              ['BONK', 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263'],
+              ['garbage address', '11111111111111111111111111111111'],
+            ] as const).map(([n, a]) => (
+              <button key={a} type="button" className="chip" onClick={() => run(undefined, a)}>{n}</button>
+            ))}
+          </div>
+          <section className="trio">
+            <div><b>Two witnesses</b><span>Solana RPC and Coingecko must agree. Supply or decimals that disagree flip the report red — a signal neither source alone can produce.</span></div>
+            <div><b>No unsourced claims</b><span>The engine's type system requires a Source (provider, endpoint, raw URL, timestamp) on every number. Missing data renders as honest <code>n/a</code>, never a fabricated zero.</span></div>
+            <div><b>Receipts, not vibes</b><span>Canonical-SHA256 of the report anchors into a Solana memo; one wallet tap attests "I verified this" on-chain, forever timestamped.</span></div>
+          </section>
+        </>
+      )}
 
       {rep && (
         <>
