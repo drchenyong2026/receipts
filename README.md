@@ -1,0 +1,66 @@
+# 🧾 Receipts — verifiable token due-diligence
+
+**An autonomous agent that audits any Solana token and issues a *receipt*: a report where every number is bound to the API call that produced it, cross-checked between two independent witnesses (Coingecko and the Solana chain itself), and anchorable on-chain.**
+
+Built for the [Long Tail hackathon — AI Agents track](https://superteam.fun/earn/hackathon/long-tail) (Coingecko API × Superteam).
+
+## The problem it solves
+
+Crypto agents give confident answers with invented numbers. Long-tail token due-diligence takes 30 minutes of manual digging across Coingecko, DEX explorers and RPC. **Receipts** collapses both: paste a mint address, and within seconds you get a risk-scored audit memo where **every claim is a clickable source** — and the report's SHA-256 can be anchored in a Solana memo transaction, so "I audited this token on day X" becomes a permanent, publicly verifiable fact.
+
+## Try it
+
+```bash
+npm install
+npm run dev            # → http://localhost:3000 — paste any SPL mint address
+npm run audit:demo -- <MINT>   # headless CLI: grounded report + devnet anchor
+```
+
+Without any API keys, the app runs on Coingecko's public endpoints and **honestly reports which checks need a Pro/Analyst key** (see the coverage line) — missing data is never faked.
+
+## How Coingecko API is used
+
+Coingecko data is the product's primary witness. The agent calls (per audit, all recorded in the report):
+
+| Endpoint | Feeds |
+|---|---|
+| `/onchain/networks/solana/tokens/{mint}` (Analyst) | token identity, supply, decimals, categories |
+| `/onchain/networks/solana/tokens/{mint}/pools` (Analyst) | liquidity depth, exit-risk scoring |
+| `/onchain/networks/solana/tokens/{mint}/holders` (Analyst) | top-10 concentration → whale/cabal rug risk |
+| `/search/tokens` + `/coins/markets` (public) | listing status, price, market cap, 24h volume |
+| `/search/trending`, `/coins/{id}/ohlc` (public) | momentum context, price history shape |
+
+Data provided by [Coingecko API](https://docs.coingecko.com). Attribution appears in the UI footer and in every report's `attribution` field, per the Coingecko attribution guide.
+
+## How Solana is used
+
+1. **Independent chain witness (mainnet)**: every audit reads the mint account directly via RPC — supply, decimals, **mint authority**, **freeze authority**, token program. These are the classic rug vectors, read from the chain, not from any API.
+2. **Cross-witness check**: on-chain supply/decimals are compared against Coingecko's values. A >5% disagreement flips `xcheck.supply` red — a signal *neither source alone can produce*.
+3. **On-chain anchoring**: the report's canonical SHA-256 is written into an SPL Memo transaction (devnet for demos, mainnet possible). Anyone can later prove the exact report existed at that time.
+4. **Blinks / Solana Actions**: `GET /api/actions/anchor` implements the [Solana Actions spec](https://docs.solana.com/products/actions) — a report URL becomes a signable "Attest: I verified this audit" button in any Actions-compatible wallet (Phantom, X).
+
+## Design: why it "acts reliably on its own"
+
+The audit engine is **deterministic**, not an LLM loop: pure checks over fetched facts, weighted risk scoring, and a type system that *cannot express* a claim without a source (`Claim.source` is required). Same token + same data ⇒ byte-identical canonical JSON ⇒ same hash. Re-running is always possible; the CLI prints the exact endpoint URL and timestamp for every number.
+
+## Repo layout
+
+```
+lib/cg.ts        Coingecko client (Analyst/pro + public fallback)
+lib/chain.ts     Solana RPC mint verification (mainnet)
+lib/engine.ts    deterministic audit pipeline & risk scoring
+lib/report.ts    report schema + canonical SHA-256 hashing
+lib/anchor.ts    memo anchoring + Blinks (Solana Actions)
+agent/demo.ts    headless CLI (the "no-UI agent" path)
+app/             landing page + API routes
+```
+
+## Env
+
+Copy `.env.example` → `.env`. Everything is optional; with no keys the app degrades transparently. Set `COINGECKO_API_KEY` (Analyst) to unlock pools + holders + onchain token data.
+
+## Roadmap (post-hackathon)
+
+- scheduled watch-mode: re-audit held mints on Coingecko alerts, Telegram push
+- per-auditor reputation: an auditor's historical anchors become their track record
+- audit-the-auditor: anyone can re-run `hash(report)` against the on-chain memo
