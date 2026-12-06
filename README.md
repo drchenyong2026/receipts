@@ -12,11 +12,21 @@ Crypto agents give confident answers with invented numbers. Long-tail token due-
 
 ```bash
 npm install
-npm run dev            # → http://localhost:3000 — paste any SPL mint address
-npm run audit:demo -- <MINT>   # headless CLI: grounded report + devnet anchor
+npm run dev                    # → http://localhost:3000 — paste any SPL mint address
+npm run audit:demo -- <MINT>   # headless CLI: grounded report + optional devnet anchor
+npm run watch:once             # autonomous cron pass: re-audit watchlist, diff vs last snapshot
 ```
 
 Without any API keys, the app runs on Coingecko's public endpoints and **honestly reports which checks need a Pro/Analyst key** (see the coverage line) — missing data is never faked.
+
+## What you get
+
+| | |
+|---|---|
+| ![](docs/shots/01-landing.png) | ![](docs/shots/02-audit-bonk.png) |
+| Paste a mint — that's the whole UX | Every claim carries provider, endpoint, raw-URL and fetch timestamp |
+
+The BONK audit above reads real mainnet state (mint authority renounced ✓, standard SPL program ✓) *and* Coingecko market data (price $0.00000186, 30-day max drawdown 43%, meme category context), then cross-checks the two witnesses. `n/a` lines are honest gaps, not zeros.
 
 ## How Coingecko API is used
 
@@ -27,8 +37,9 @@ Coingecko data is the product's primary witness. The agent calls (per audit, all
 | `/onchain/networks/solana/tokens/{mint}` (Analyst) | token identity, supply, decimals, categories |
 | `/onchain/networks/solana/tokens/{mint}/pools` (Analyst) | liquidity depth, exit-risk scoring |
 | `/onchain/networks/solana/tokens/{mint}/holders` (Analyst) | top-10 concentration → whale/cabal rug risk |
-| `/search/tokens` + `/coins/markets` (public) | listing status, price, market cap, 24h volume |
-| `/search/trending`, `/coins/{id}/ohlc` (public) | momentum context, price history shape |
+| `/search/tokens`, `/coins/list?include_platform=true` (public) | contract → coin resolution (platform map fallback when search misses) |
+| `/coins/markets` (public) | listing status, price, market cap, 24h volume |
+| `/coins/{id}/ohlc?days=30` (public) | 30-day max drawdown — the classic pump-and-dump footprint |
 
 Data provided by [Coingecko API](https://docs.coingecko.com). Attribution appears in the UI footer and in every report's `attribution` field, per the Coingecko attribution guide.
 
@@ -43,6 +54,8 @@ Data provided by [Coingecko API](https://docs.coingecko.com). Attribution appear
 
 The audit engine is **deterministic**, not an LLM loop: pure checks over fetched facts, weighted risk scoring, and a type system that *cannot express* a claim without a source (`Claim.source` is required). Same token + same data ⇒ byte-identical canonical JSON ⇒ same hash. Re-running is always possible; the CLI prints the exact endpoint URL and timestamp for every number.
 
+`agent/watch.ts` closes the autonomy loop: on a cron schedule it re-audits the watchlist, persists each report hash, and **flags only what changed** — verdict downgrades, ≥10-point risk jumps, or data shifts — producing a grounded digest (optionally POSTed to a webhook). No model, no hallucination surface; a run with no changes emits `OK … unchanged` and goes quiet.
+
 ## Repo layout
 
 ```
@@ -52,6 +65,7 @@ lib/engine.ts    deterministic audit pipeline & risk scoring
 lib/report.ts    report schema + canonical SHA-256 hashing
 lib/anchor.ts    memo anchoring + Blinks (Solana Actions)
 agent/demo.ts    headless CLI (the "no-UI agent" path)
+agent/watch.ts   autonomous watch loop — cron diffs vs last snapshot
 app/             landing page + API routes
 ```
 
@@ -61,6 +75,6 @@ Copy `.env.example` → `.env`. Everything is optional; with no keys the app deg
 
 ## Roadmap (post-hackathon)
 
-- scheduled watch-mode: re-audit held mints on Coingecko alerts, Telegram push
+- Telegram/Discord push on top of the watch digest (webhook hook already in place)
 - per-auditor reputation: an auditor's historical anchors become their track record
 - audit-the-auditor: anyone can re-run `hash(report)` against the on-chain memo
