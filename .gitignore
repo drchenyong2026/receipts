@@ -4,3 +4,4 @@ node_modules/
 .env.local
 *.tsbuildinfo
 .cg-coinlist.json
+.state/
