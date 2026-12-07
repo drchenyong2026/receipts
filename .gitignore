@@ -5,3 +5,7 @@ node_modules/
 *.tsbuildinfo
 .cg-coinlist.json
 .state/
+.npmcache/
+.vercel-global/
+.vercel-cache/
+.vercel/
