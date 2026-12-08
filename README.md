@@ -2,6 +2,8 @@
 
 **An autonomous agent that audits any Solana token and issues a *receipt*: a report where every number is bound to the API call that produced it, cross-checked between two independent witnesses (Coingecko and the Solana chain itself), and anchorable on-chain.**
 
+**🔎 Live demo: <https://receipts-sepia-iota.vercel.app>** — running right now against real Coingecko Analyst-tier data + Solana mainnet RPC. Try the `BONK` or `USDC` chips.
+
 Built for the [Long Tail hackathon — AI Agents track](https://superteam.fun/earn/hackathon/long-tail) (Coingecko API × Superteam).
 
 ## The problem it solves
@@ -9,6 +11,8 @@ Built for the [Long Tail hackathon — AI Agents track](https://superteam.fun/ea
 Crypto agents give confident answers with invented numbers. Long-tail token due-diligence takes 30 minutes of manual digging across Coingecko, DEX explorers and RPC. **Receipts** collapses both: paste a mint address, and within seconds you get a risk-scored audit memo where **every claim is a clickable source** — and the report's SHA-256 can be anchored in a Solana memo transaction, so "I audited this token on day X" becomes a permanent, publicly verifiable fact.
 
 ## Try it
+
+**No install needed → [live demo](https://receipts-sepia-iota.vercel.app).** Locally:
 
 ```bash
 npm install
