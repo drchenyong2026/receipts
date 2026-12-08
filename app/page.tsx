@@ -160,7 +160,7 @@ export default function Home() {
 
       <footer>
         {rep?.attribution?.coingecko ?? 'Data provided by Coingecko API'} — <a href="https://docs.coingecko.com">docs.coingecko.com</a>
-        {' '}· built for the Long Tail hackathon (AI Agents track) · <a href="/api/actions/anchor">Solana Actions endpoint</a>
+        {' '}· built for the Long Tail hackathon (AI Agents track) · <a href="/api/actions/anchor?mint=DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263&cluster=devnet">Solana Actions endpoint</a>
       </footer>
     </main>
   );

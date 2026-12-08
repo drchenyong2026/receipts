@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
 import { buildVerifyTxForSigner } from '../../../../lib/anchor';
+import { auditToken } from '../../../../lib/engine';
+import { reportHash } from '../../../../lib/report';
 import { PublicKey } from '@solana/web3.js';
 
 export const runtime = 'nodejs';
@@ -8,10 +10,22 @@ export const runtime = 'nodejs';
  *  returns a verify transaction for the signer's wallet to sign & send. */
 export async function GET(req: Request) {
   const url = new URL(req.url);
-  const hash = url.searchParams.get('hash') ?? '';
+  let hash = url.searchParams.get('hash') ?? '';
+  const mint = url.searchParams.get('mint');
   const cluster = url.searchParams.get('cluster') === 'mainnet-beta' ? 'mainnet-beta' as const : 'devnet' as const;
   const account = url.searchParams.get('account');
   const baseUrl = `${url.protocol}//${url.host}`;
+
+  // No hash but a mint given → run a fresh audit and attest its latest report.
+  // Makes the bare endpoint a working Blink for any token, not just pasted hashes.
+  if (!hash && mint) {
+    try {
+      const rep = await auditToken(mint);
+      hash = reportHash(rep);
+    } catch (e) {
+      return NextResponse.json({ error: `audit failed: ${e instanceof Error ? e.message : String(e)}` }, { status: 500 });
+    }
+  }
 
   if (account) {
     if (!hash.startsWith('sha256:') || hash.length !== 71) return NextResponse.json({ error: 'bad hash' }, { status: 400 });
