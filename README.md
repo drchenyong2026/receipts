@@ -25,10 +25,10 @@ Without any API keys, the app runs on Coingecko's public endpoints and **honestl
 
 ## What you get
 
-| | |
-|---|---|
-| ![](docs/shots/01-landing.png) | ![](docs/shots/02-audit-bonk.png) |
-| Paste a mint — that's the whole UX | Every claim carries provider, endpoint, raw-URL and fetch timestamp |
+| | | |
+|---|---|---|
+| ![](docs/shots/01-landing.png) | ![](docs/shots/02-audit-bonk.png) | ![](docs/shots/03-red-state.png) |
+| Paste a mint — that's the whole UX | Every claim carries provider, endpoint, raw-URL and fetch timestamp | A non-token address → honest `UNVERIFIABLE`, never a fake score |
 
 The BONK audit above runs at Analyst tier: real mainnet state (mint authority renounced ✓, standard SPL program ✓) cross-checked against Coingecko market + onchain data — deepest pool $185k liquidity, 1,432-day pool age, top-10 holder concentration 40.8%, 30-day max drawdown 43%, and a supply cross-check where the chain (8.799e13) and Coingecko (8.799e13) agree to ratio 1.000. Every line is a live API call; gaps would render as honest `n/a`, never a fabricated zero.
 
@@ -45,7 +45,7 @@ Coingecko data is the product's primary witness. The agent calls (per audit, all
 | `/coins/markets` (public) | listing status, price, market cap, 24h volume |
 | `/coins/{id}/ohlc?days=30` (public) | 30-day max drawdown — the classic pump-and-dump footprint |
 
-Data provided by [Coingecko API](https://docs.coingecko.com). Attribution appears in the UI footer and in every report's `attribution` field, per the Coingecko attribution guide.
+Data provided by [CoinGecko API](https://www.coingecko.com/en/api). Attribution appears in the UI footer and in every report's `attribution` field, per the [CoinGecko attribution guide](https://brand.coingecko.com/resources/attribution-guide).
 
 ## How Solana is used
 

@@ -243,6 +243,6 @@ function finalize(mint: string, claims: Claim[], cg: CoingeckoClient, t0: string
       endpointsFailed: cg.calls.filter(c => !c.ok).length,
       proOnlyMissing: missing,
     },
-    attribution: { coingecko: 'Data provided by Coingecko API', docs: 'https://docs.coingecko.com' },
+    attribution: { coingecko: 'Data provided by CoinGecko API', docs: 'https://www.coingecko.com/en/api' },
   };
 }
