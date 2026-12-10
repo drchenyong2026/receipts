@@ -24,7 +24,24 @@ const KNOWN_ISSUERS: Record<string, string> = {
 };
 
 function srcCoingecko(call: CgCall, note?: string): Source {
-  return { provider: 'coingecko', endpoint: call.endpoint, url: call.url, fetchedAt: call.fetchedAt, note };
+  return { provider: 'coingecko', endpoint: call.endpoint, url: publicViewableUrl(call.url), fetchedAt: call.fetchedAt, note };
+}
+/**
+ * A source link must be OPENABLE BY THE READER. Analyst/pro calls hit
+ * pro-api.coingecko.com (401 without a key), so for the clickable URL we map
+ * each call to the equivalent PUBLIC resource that shows the same numbers:
+ *  - markets / ohlc / coins{id} → same path on api.coingecko.com (public 200)
+ *  - /onchain/... (pools, top holders, token) → GeckoTerminal, the public
+ *    CoinGecko-owned DEX explorer showing the same pools & holder data.
+ * The endpoint the agent actually called stays in `endpoint`, so the report is
+ * still honest about what was fetched.
+ */
+function publicViewableUrl(u: string | null): string | null {
+  if (!u) return u;
+  if (!u.startsWith('https://pro-api.coingecko.com/')) return u;
+  const on = u.match(/^https:\/\/pro-api\.coingecko\.com\/api\/v3\/onchain\/networks\/([a-z0-9-]+)\/tokens\/([A-Za-z0-9]+)/);
+  if (on) return `https://www.geckoterminal.com/${on[1]}/tokens/${on[2]}`;
+  return u.replace('https://pro-api.coingecko.com/', 'https://api.coingecko.com/');
 }
 function srcChain(fetchedAt: string, note: string, mint?: string): Source {
   return { provider: 'solana-rpc', endpoint: 'getParsedAccountInfo', url: mint ? `https://explorer.solana.com/address/${mint}` : 'https://explorer.solana.com', fetchedAt, note };
